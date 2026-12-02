@@ -1,0 +1,111 @@
+name: Build Lux Cam APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack Bundle & Setup Gradle Files
+        run: |
+          python3 - << 'EOF'
+          import glob
+          import os
+          import re
+
+          bundle_file = "Lux_Cam_Bug_Fixed_Complete_Bundle_v2.txt"
+          if not os.path.exists(bundle_file):
+              for f in sorted(glob.glob("*.txt")):
+                  with open(f, "r", encoding="utf-8", errors="ignore") as fp:
+                      if "// ==================== FILE:" in fp.read():
+                          bundle_file = f
+                          break
+
+          if os.path.exists(bundle_file):
+              with open(bundle_file, "r", encoding="utf-8") as f:
+                  content = f.read()
+
+              pattern = re.compile(r"^// =+ FILE:\s*(.+?)\s*=+\s*$", re.MULTILINE)
+              matches = list(pattern.finditer(content))
+
+              for i, match in enumerate(matches):
+                  rel_path = match.group(1).strip()
+                  start = match.end()
+                  end = matches[i + 1].start() if i + 1 < len(matches) else len(content)
+                  file_body = content[start:end].lstrip("\r\n").rstrip() + "\n"
+
+                  parent = os.path.dirname(rel_path)
+                  if parent:
+                      os.makedirs(parent, exist_ok=True)
+                  with open(rel_path, "w", encoding="utf-8") as out:
+                      out.write(file_body)
+                  print(f"Extracted: {rel_path}")
+
+          if not os.path.exists("settings.gradle.kts"):
+              with open("settings.gradle.kts", "w", encoding="utf-8") as f:
+                  f.write(
+                      'pluginManagement {\n'
+                      '    repositories {\n'
+                      '        google()\n'
+                      '        mavenCentral()\n'
+                      '        gradlePluginPortal()\n'
+                      '    }\n'
+                      '}\n'
+                      'dependencyResolutionManagement {\n'
+                      '    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)\n'
+                      '    repositories {\n'
+                      '        google()\n'
+                      '        mavenCentral()\n'
+                      '    }\n'
+                      '}\n'
+                      'rootProject.name = "LuxCam"\n'
+                      'include(":app")\n'
+                  )
+
+          if not os.path.exists("build.gradle.kts"):
+              with open("build.gradle.kts", "w", encoding="utf-8") as f:
+                  f.write(
+                      'plugins {\n'
+                      '    id("com.android.application") version "8.3.2" apply false\n'
+                      '    id("org.jetbrains.kotlin.android") version "1.9.24" apply false\n'
+                      '}\n'
+                  )
+
+          if not os.path.exists("gradle.properties"):
+              with open("gradle.properties", "w", encoding="utf-8") as f:
+                  f.write(
+                      'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\n'
+                      'android.useAndroidX=true\n'
+                      'kotlin.code.style=official\n'
+                      'android.nonTransitiveRClass=true\n'
+                  )
+          EOF
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload Lux Cam APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LuxCam-Debug-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          
